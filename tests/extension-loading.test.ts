@@ -3,6 +3,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { API_ID } from "../src/model-catalog.ts";
 
 // Exercise Pi's module aliases, not Node's direct package resolution.
 const { loadExtensions } = await import(
@@ -21,5 +22,7 @@ test("loads an installed extension without local peer dependencies", async (t) =
   const registrations = result.runtime.pendingNativeProviderRegistrations;
   assert.equal(registrations.length, 1);
   assert.equal(registrations[0].provider.id, "claude-code");
-  assert.ok(registrations[0].provider.getModels().length > 0);
+  const models: readonly { api: string }[] = registrations[0].provider.getModels();
+  assert.ok(models.length > 0);
+  assert.ok(models.every((model) => model.api === API_ID));
 });

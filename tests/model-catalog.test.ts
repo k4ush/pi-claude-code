@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  API_ID,
   CLAUDE_CODE_MODELS,
+  modelForDiscoveredRoute,
   modelFromDiscovery,
   nativeModel,
   supportsNativeToolChanges,
@@ -18,6 +20,10 @@ test("fallback catalog matches Claude Code's selectable model families", () => {
       "claude-haiku-4-5-20251001",
     ],
   );
+  assert.equal(API_ID, "claude-code-stream-json-on-payload-v1");
+  assert.ok(CLAUDE_CODE_MODELS.every((model) => model.api === API_ID));
+  assert.equal(modelForDiscoveredRoute("sonnet")?.id, "claude-sonnet-5");
+  assert.equal(modelForDiscoveredRoute("opus[1m]")?.id, "claude-opus-5-5");
   assert.equal(nativeModel("default"), "default");
   assert.equal(nativeModel("claude-opus-5-5"), "opus[1m]");
   assert.equal(nativeModel("claude-sonnet-5"), "sonnet");
@@ -38,6 +44,8 @@ test("maps discovered aliases to stable canonical Pi model ids", () => {
     supportsAdaptiveThinking: true,
   });
   assert.equal(opus.id, "claude-opus-5-5");
+  assert.equal(opus.api, API_ID);
+  assert.equal(nativeModel(opus.id), "opus[1m]");
   assert.equal(opus.name, "Claude Opus 5.5");
   assert.equal(opus.contextWindow, 1_000_000);
   assert.deepEqual(opus.cost, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 });
@@ -58,5 +66,7 @@ test("maps discovered aliases to stable canonical Pi model ids", () => {
     description: "A newly available model",
   });
   assert.equal(future.id, "claude-future-1");
+  assert.equal(future.api, API_ID);
+  assert.equal(nativeModel(future.id), "future");
   assert.equal(future.cost.input, 0);
 });

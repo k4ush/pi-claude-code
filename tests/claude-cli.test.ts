@@ -935,6 +935,7 @@ for await (const line of input) {
 async function failingUpstreamTurn(
   upstream?: (request: http.IncomingMessage, response: http.ServerResponse) => void,
   onPayload?: (payload: unknown) => unknown,
+  signal?: AbortSignal,
 ): Promise<{ message: string; retryable: boolean }> {
   let server: http.Server | undefined;
   let port: number;
@@ -991,6 +992,7 @@ for await (const line of input) {
       manifest: [],
       extraBody: { tools: [] },
       onPayload,
+      signal,
       env: { PI_CLAUDE_CODE_COMMAND: executable },
       upstreamUrl: `http://127.0.0.1:${port}`,
       timeoutMs: 5_000,
@@ -1019,6 +1021,59 @@ test("sends the request as Pi's payload hook returns it", async () => {
   const { hooked, messages } = JSON.parse(sent) as { hooked?: boolean; messages: unknown[] };
   assert.equal(hooked, true);
   assert.equal(messages.length, 1);
+});
+test("sends in-place payload changes when the hook returns undefined", async () => {
+  let sent = "";
+  await failingUpstreamTurn(
+    async (request, response) => {
+      for await (const chunk of request) sent += chunk;
+      response.writeHead(529).end();
+    },
+    (payload) => { (payload as { messages: unknown[] }).messages = []; },
+  );
+  assert.deepEqual(JSON.parse(sent), { messages: [] });
+});
+
+
+test("stops before upstream when an async payload hook rejects", async () => {
+  let contacts = 0;
+  const result = await failingUpstreamTurn(
+    (_request, response) => { contacts++; response.writeHead(500).end(); },
+    async () => {
+      await Promise.resolve();
+      throw new Error("payload hook rejected");
+    },
+  );
+  assert.match(result.message, /payload hook rejected/);
+  assert.equal(contacts, 0);
+});
+
+test("stops before upstream when a payload replacement cannot be serialized", async () => {
+  let contacts = 0;
+  const result = await failingUpstreamTurn(
+    (_request, response) => { contacts++; response.writeHead(500).end(); },
+    async () => ({ invalid: 1n }),
+  );
+  assert.match(result.message, /BigInt/);
+  assert.equal(contacts, 0);
+});
+
+test("aborts while an async payload hook is pending without contacting upstream", async () => {
+  for (const replacement of [{ hooked: true }, { invalid: 1n }]) {
+    const controller = new AbortController();
+    let contacts = 0;
+    const result = await failingUpstreamTurn(
+      (_request, response) => { contacts++; response.writeHead(500).end(); },
+      async () => {
+        controller.abort(new Error("aborted during payload hook"));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return replacement;
+      },
+      controller.signal,
+    );
+    assert.match(result.message, /aborted during payload hook/);
+    assert.equal(contacts, 0);
+  }
 });
 
 test("reports a dropped upstream stream as a retryable error", async () => {

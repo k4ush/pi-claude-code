@@ -121,6 +121,56 @@ test("surfaces an error event from an otherwise successful SSE stream", async ()
   }
 });
 
+for (const action of ["abort", "disconnect", "close"] as const) {
+  test(`${action} settles an unresolved transform without contacting upstream`, { timeout: 5_000 }, async () => {
+    let upstreamConnections = 0;
+    const upstream = http.createServer((_request, response) => response.end());
+    upstream.on("connection", () => upstreamConnections++);
+    const upstreamPort = await listen(upstream);
+    let enterTransform!: () => void;
+    const transformEntered = new Promise<void>((resolve) => { enterTransform = resolve; });
+    let resolveTransform!: (body: Buffer) => void;
+    const transformed = new Promise<Buffer>((resolve) => { resolveTransform = resolve; });
+    const relay = new TurnRelay(`http://127.0.0.1:${upstreamPort}`, 5_000, undefined, () => {
+      enterTransform();
+      return transformed;
+    });
+    let request: http.ClientRequest | undefined;
+
+    try {
+      const baseUrl = await relay.start();
+      request = http.request(`${baseUrl}/v1/messages`, { method: "POST" });
+      request.on("error", () => {});
+      request.end("{}");
+      await transformEntered;
+
+      if (action === "abort") relay.abort();
+      if (action === "disconnect") request.destroy();
+      const closing = action === "close" ? relay.close() : relay.settled();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          closing,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`${action} did not settle promptly`)), 1_000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+      resolveTransform(Buffer.from('{"late":true}'));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(upstreamConnections, 0);
+      assert.equal(relay.requestBody, undefined);
+    } finally {
+      resolveTransform(Buffer.from("{}"));
+      request?.destroy();
+      await relay.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+}
+
 test("describes relay failures with their error code and nested errors", () => {
   const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" });
   assert.equal(describeFailure(refused), "Error: connect ECONNREFUSED 127.0.0.1:1");

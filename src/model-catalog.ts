@@ -2,7 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 
 export const PROVIDER_ID = "claude-code";
-export const API_ID = "claude-code-stream-json";
+export const API_ID = "claude-code-stream-json-on-payload-v1";
 
 export type ClaudeCodeModel = Model<typeof API_ID>;
 

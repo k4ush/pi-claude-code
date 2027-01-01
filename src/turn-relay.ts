@@ -282,9 +282,20 @@ export class TurnRelay {
     try {
       let body = await this.readBody(request);
       this.originalRequestBody = Buffer.from(body);
-      if (this.transformRequest) body = await this.transformRequest(body);
+      if (this.transformRequest) {
+        const transform = this.transformRequest;
+        body = await new Promise<Buffer>((resolve, reject) => {
+          const onClose = () => reject(new Error("Claude Code disconnected from the turn relay"));
+          response.once("close", onClose);
+          if (response.destroyed) return onClose();
+          Promise.resolve().then(() => transform(body)).then(
+            (value) => { response.off("close", onClose); resolve(value); },
+            (error) => { response.off("close", onClose); reject(error); },
+          );
+        });
+      }
+      if (this.cancelled || response.destroyed) return;
       this.requestBody = Buffer.from(body);
-      if (this.cancelled) return;
 
       const headers: http.OutgoingHttpHeaders = {};
       for (const [name, value] of Object.entries(request.headers)) {

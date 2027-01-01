@@ -1282,8 +1282,11 @@ class ClaudeProcess {
           input.initialSystemMessages,
           input.nativeSystemInjections,
         );
-        const replaced = await input.onPayload?.(JSON.parse(request.toString("utf8")));
-        return replaced === undefined ? request : Buffer.from(JSON.stringify(replaced));
+        if (!input.onPayload) return request;
+        const payload: unknown = JSON.parse(request.toString("utf8"));
+        const replaced = await input.onPayload(payload);
+        input.signal?.throwIfAborted();
+        return Buffer.from(JSON.stringify(replaced === undefined ? payload : replaced));
       },
       input.betas,
     );
